@@ -73,3 +73,47 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Portainer CE never re-pulls a tag it already has, so a floating :main tag
+  # never updates. Writing each commit's own tag into deploy/compose.yml makes
+  # every deploy a change in git, which Portainer's GitOps polling does see.
+  # The commit is made after the image is pushed, so Portainer cannot deploy a
+  # tag that does not exist yet.
+  deploy:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/stagehand-qvack:sha-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check that this commit's image is still the latest
+        id: current
+        run: |
+          if git diff --quiet "$GITHUB_SHA" HEAD -- stagehand-qvack; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "A later commit on main changes stagehand-qvack, and its own run deploys it."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pin the image in deploy/compose.yml
+        if: steps.current.outputs.deploy == 'true'
+        run: |
+          sed -i -E "s#^(\s*image:\s*)ghcr\.io/[^/]+/stagehand-qvack:.*#\1${IMAGE}#" deploy/compose.yml
+          grep -q "image: ${IMAGE}" deploy/compose.yml
+          if git diff --quiet; then
+            echo "deploy/compose.yml already uses ${IMAGE}."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Deploy stagehand-qvack ${GITHUB_SHA::7}"
+          git pull --rebase origin main
+          git push origin HEAD:main

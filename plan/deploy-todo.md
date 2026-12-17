@@ -43,8 +43,8 @@ Placeholders are in `<angle brackets>`.
 ## 2. The image
 
 - [ ] Merge `slack-agent-mvp` to `main`. The `stagehand-qvack` workflow then
-  publishes `ghcr.io/rneventteknik/stagehand-qvack:main`. Until then, use the
-  `:slack-agent-mvp` tag, which every push to the branch updates.
+  publishes `ghcr.io/rneventteknik/stagehand-qvack:sha-<commit>` and writes that
+  tag into `deploy/compose.yml`.
 - [ ] Check the run passed under the repo's Actions tab.
 
 ## 3. Create the stack
@@ -59,13 +59,11 @@ stack**.
   - **Repository reference:** `refs/heads/main`.
   - **Compose path:** `deploy/compose.yml`.
 - [ ] **GitOps updates:** on, with **Polling** every `5m`.
-  - **Re-pull image:** on, so each update pulls the latest
-    `ghcr.io/rneventteknik/stagehand-qvack:main`.
-  - **Force redeployment:** on. Without it, Portainer only redeploys when the
-    repo's commit changes, and a new image on its own never would. With it,
-    Portainer runs the update on every poll, and Compose only recreates the
-    container when the pulled image differs from the running one
-    ([Portainer FAQ](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/how-do-automatic-updates-for-stacks-applications-work)).
+  - Leave **Re-pull image** and **Force redeployment** off: both are Business
+    Edition features. Portainer CE redeploys only when the repo changes, and
+    never pulls a newer copy of a tag the host already has, so
+    `deploy/compose.yml` names each image by its commit
+    ([Updating](#5-updating)).
 - [ ] **Environment variables:** add the five values from step 1, with
   `BACKSTAGE2_MCP_URL=https://<backstage2 host>/api/mcp`. `deploy/compose.yml`
   lists these names under `environment:` without values, so Compose takes them
@@ -95,17 +93,27 @@ Socket Mode connection to the same app gets half of its messages.
 
 ## 5. Updating
 
-Merging to `main` is the deploy. The workflow publishes a new `:main` image, and
-within one polling interval Portainer pulls it and recreates the container.
-Changes to `deploy/compose.yml` arrive the same way.
+Merging to `main` is the deploy. For every push to `main` that changes
+`stagehand-qvack/`, the workflow:
 
-- [ ] Merge a small change once, and check the container is recreated with the
-  new image within about five minutes.
-- [ ] To roll back, revert the change on `main`. To hold a specific version
-  instead, set `image:` in `deploy/compose.yml` to a `sha-<commit>` tag; every
-  published image has one.
+1. publishes `ghcr.io/rneventteknik/stagehand-qvack:sha-<commit>`, then
+2. commits that tag to `image:` in `deploy/compose.yml` as "Deploy
+   stagehand-qvack <commit>".
+
+Within one polling interval Portainer sees the changed `compose.yml`, pulls the
+tag, which the host does not have yet, and recreates the container. Because the
+commit comes after the image is pushed, Portainer never deploys a tag that is
+not published yet. If a later commit on `main` changes `stagehand-qvack/` before
+the run finishes, the run leaves `compose.yml` alone and the later run deploys.
+
+- [ ] To roll back, revert the "Deploy stagehand-qvack" commit, or set `image:`
+  to an earlier `sha-<commit>` tag. Every published image has one.
+- [ ] To check what runs, compare the container's
+  `org.opencontainers.image.revision` label with the commit in `compose.yml`:
+  `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' stagehand-qvack-git-stagehand-qvack-1`
 - [ ] A redeploy restarts the container, which drops the in-memory conversation
-  history. Threads continue, but without what was said before the restart.
+  history. Threads continue: the agent reads the thread again when it is next
+  mentioned.
 
 ## Good to know
 
@@ -120,7 +128,6 @@ Changes to `deploy/compose.yml` arrive the same way.
 Each of these replaces a manual step above. The details are in
 [the plan](slack-agent.md#steps).
 
-- **Pinned digests and Renovate.** Pin the image by digest instead of `:main`,
-  and let Renovate propose the bumps. Each deploy is then a commit, and Force
-  redeployment can be turned off.
+- **Deploy through review.** Let Renovate propose each new tag as a PR instead
+  of the workflow committing it, if deploys should wait for someone to merge.
 - **LiteLLM** in front of Anthropic and backstage2, as part 2 of the plan.
