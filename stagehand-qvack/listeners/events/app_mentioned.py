@@ -1,11 +1,19 @@
-import re
 from logging import Logger
 
 from slack_bolt import BoltContext, Say, SayStream, SetStatus
 from slack_sdk import WebClient
 
 from agent import AgentDeps, run_agent
+from listeners.events.loading_messages import LOADING_MESSAGES
 from thread_context import conversation_store
+from thread_context.slack_thread import (
+    UserNames,
+    build_prompt,
+    fetch_thread_messages,
+    format_unseen_thread_messages,
+    replace_user_mentions,
+    strip_mention,
+)
 
 
 def handle_app_mentioned(
@@ -17,63 +25,38 @@ def handle_app_mentioned(
     say_stream: SayStream,
     set_status: SetStatus,
 ):
-    """Handle @mentions in channels."""
+    """Handle @mentions in channels, reading the thread the mention is in."""
     try:
         channel_id = context.channel_id
-        text = event.get("text", "")
         thread_ts = event.get("thread_ts") or event["ts"]
         user_id = context.user_id
+        names = UserNames(client, logger)
 
-        # Strip the bot mention from the text
-        cleaned_text = re.sub(r"<@[A-Z0-9]+>", "", text).strip()
+        request = replace_user_mentions(
+            strip_mention(event.get("text", ""), context.bot_user_id), names
+        )
 
-        if not cleaned_text:
+        if not request:
             say(
                 text="Hej där! Hur kan jag hjälpa dig? Fråga mig något och jag gör mitt bästa.",
                 thread_ts=thread_ts,
             )
             return
 
-        # Set assistant thread status with loading messages
-        set_status(
-            status="Tänker...",
-            loading_messages=[
-                "Rullar kablar med Över-Under tekniken…",
-                "Kånkar scen-podie, sköldpadde-style…",
-                "Hashmeckar lite bara…",
-                "Väntar på hissen…",
-                "Packar caset…",
-                "Byter glödlampa…",
-                "Finjusterar EQ:n…",
-                "Kollar vem det var som ringde på klockan...",
-                "Prisförhandlar med Q...",
-                "Fastnat i hissen...",
-                "Letar efter 42:an...",
-                "På väg tillbka från R1...",
-                "Tar lite extra ström från uttaget bakom scenen...",
-                "Tömmer diskmaskinen...",
-                "Hämtar paket i KårX...",
-                "Hämtar chirre med dirre...",
-                "Riktar fronten...",
-                "Glömde dra upp mastern...",
-                "Larmar på...",
-                "Lämnar ut en hyra...",
-                "Äter nattamat...",
-                "Letar i kylen efter bågot gott...",
-                "Mäter dB nivån i Nya...",
-                "Hisar 315... ",
-                "Förhandlar muta med proggo...",
-                "Toapaus...",
-                "Dansa... Pausa...",
-                "Fnissar åt inlägg i #skit...",
-                "Damsugar på kontoret...",
-            ],
-        )
+        set_status(status="Tänker...", loading_messages=LOADING_MESSAGES)
 
-        # Get conversation history
-        history = conversation_store.get_history(channel_id, thread_ts)
+        conversation = conversation_store.get(channel_id, thread_ts)
+        thread_transcript = None
+        if event.get("thread_ts"):
+            thread_transcript = format_unseen_thread_messages(
+                fetch_thread_messages(client, channel_id, thread_ts),
+                after_ts=conversation.last_seen_ts if conversation else None,
+                before_ts=event["ts"],
+                bot_user_id=context.bot_user_id,
+                include_own_messages=conversation is None,
+                names=names,
+            )
 
-        # Run the agent
         deps = AgentDeps(
             client=client,
             user_id=user_id,
@@ -82,14 +65,19 @@ def handle_app_mentioned(
             message_ts=event["ts"],
             user_token=context.user_token,
         )
-        result = run_agent(cleaned_text, deps, message_history=history)
+        result = run_agent(
+            build_prompt(request, names.name(user_id), thread_transcript),
+            deps,
+            message_history=conversation.messages if conversation else None,
+        )
 
         streamer = say_stream()
         streamer.append(markdown_text=result.output)
         streamer.stop()
 
-        # Store conversation history
-        conversation_store.set_history(channel_id, thread_ts, result.all_messages())
+        conversation_store.set(
+            channel_id, thread_ts, result.all_messages(), last_seen_ts=event["ts"]
+        )
 
     except Exception as e:
         logger.exception("Failed to handle app mention")
