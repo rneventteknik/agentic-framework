@@ -1,3 +1,7 @@
+import random
+
+SLACK_LOADING_MESSAGES_LIMIT = 10
+
 LOADING_MESSAGES = [
     "Rullar kablar med Över-Under tekniken…",
     "Kånkar scen-podie, sköldpadde-style…",
@@ -29,3 +33,8 @@ LOADING_MESSAGES = [
     "Fnissar åt inlägg i #skit...",
     "Damsugar på kontoret...",
 ]
+
+
+def pick_loading_messages() -> list[str]:
+    """Pick a random subset that fits the limit of assistant.threads.setStatus."""
+    return random.sample(LOADING_MESSAGES, SLACK_LOADING_MESSAGES_LIMIT)
