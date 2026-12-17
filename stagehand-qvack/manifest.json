@@ -31,7 +31,8 @@
         "im:read",
         "im:write",
         "reactions:write",
-        "assistant:write"
+        "assistant:write",
+        "users:read"
       ]
     }
   },
@@ -41,8 +42,6 @@
       "bot_events": [
         "app_home_opened",
         "app_mention",
-        "message.channels",
-        "message.groups",
         "message.im"
       ]
     },

@@ -1,14 +1,22 @@
 import threading
 import time
+from dataclasses import dataclass
 
 from pydantic_ai.messages import ModelMessage
+
+
+@dataclass(frozen=True)
+class Conversation:
+    messages: list[ModelMessage]
+    last_seen_ts: str
 
 
 class ConversationStore:
     """Thread-safe in-memory conversation history store.
 
-    Stores Pydantic AI message histories keyed by (channel_id, thread_ts).
-    Includes TTL-based cleanup and a maximum conversation limit.
+    Stores Pydantic AI message histories keyed by (channel_id, thread_ts),
+    together with the ts of the last Slack message the agent has read in that
+    thread. Includes TTL-based cleanup and a maximum conversation limit.
     """
 
     def __init__(self, ttl_seconds: int = 86400, max_conversations: int = 1000):
@@ -17,10 +25,10 @@ class ConversationStore:
         self._ttl_seconds = ttl_seconds
         self._max_conversations = max_conversations
 
-    def get_history(self, channel_id: str, thread_ts: str) -> list[ModelMessage] | None:
-        """Retrieve conversation history for a thread.
+    def get(self, channel_id: str, thread_ts: str) -> Conversation | None:
+        """Retrieve the conversation for a thread.
 
-        Returns None if no history exists or if the history has expired.
+        Returns None if no conversation exists or if it has expired.
         """
         key = (channel_id, thread_ts)
         with self._lock:
@@ -30,16 +38,20 @@ class ConversationStore:
             if time.time() - entry["timestamp"] > self._ttl_seconds:
                 del self._store[key]
                 return None
-            return entry["messages"]
+            return entry["conversation"]
 
-    def set_history(
-        self, channel_id: str, thread_ts: str, messages: list[ModelMessage]
+    def set(
+        self,
+        channel_id: str,
+        thread_ts: str,
+        messages: list[ModelMessage],
+        last_seen_ts: str,
     ) -> None:
-        """Store conversation history for a thread."""
+        """Store the conversation for a thread."""
         key = (channel_id, thread_ts)
         with self._lock:
             self._store[key] = {
-                "messages": messages,
+                "conversation": Conversation(messages, last_seen_ts),
                 "timestamp": time.time(),
             }
             self._cleanup()

@@ -1,5 +1,5 @@
-from .store import ConversationStore
+from .store import Conversation, ConversationStore
 
 conversation_store = ConversationStore()
 
-__all__ = ["conversation_store"]
+__all__ = ["Conversation", "conversation_store"]
