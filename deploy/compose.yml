@@ -2,7 +2,7 @@ name: stagehand-qvack
 
 services:
   stagehand-qvack:
-    image: ghcr.io/rneventteknik/stagehand-qvack:sha-d487a4ea56109020b15c8856f828a67760dd1cdd
+    image: ghcr.io/rneventteknik/stagehand-qvack:sha-005b4a73dbb435decc6b950c773c17bfb4fc21b6
     restart: unless-stopped
     environment:
       - ANTHROPIC_API_KEY
