@@ -4,7 +4,7 @@ from slack_bolt import BoltContext, Say, SayStream, SetStatus
 from slack_sdk import WebClient
 
 from agent import AgentDeps, run_agent
-from listeners.events.loading_messages import LOADING_MESSAGES
+from listeners.events.loading_messages import pick_loading_messages
 from thread_context import conversation_store
 
 
@@ -31,7 +31,7 @@ def handle_message(
         thread_ts = event.get("thread_ts") or event["ts"]
         conversation = conversation_store.get(channel_id, thread_ts)
 
-        set_status(status="Tänker...", loading_messages=LOADING_MESSAGES)
+        set_status(status="Tänker...", loading_messages=pick_loading_messages())
 
         deps = AgentDeps(
             client=client,
